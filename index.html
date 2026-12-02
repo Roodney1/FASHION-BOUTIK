@@ -661,10 +661,11 @@
       </div>
 
       <div id="admin-login-box">
-        <label for="pin-input">Kòd PIN Administratè</label>
-        <input type="password" id="pin-input" placeholder="Egzanp: 1234" />
-        <button class="primary-btn" onclick="loginAdmin()">Konekte</button>
-        <p id="pin-msg" style="color:#C62828; font-size:12px; margin-top:8px;"></p>
+        <p style="font-size:13px;line-height:1.5;color:#6C605D;">Antre imel administratè a. N ap voye yon lyen koneksyon pou verifye idantite w.</p>
+        <label for="admin-email">Imèl administratè</label>
+        <input type="email" id="admin-email" value="roodneyjeanpaul522@gmail.com" readonly />
+        <button class="primary-btn" onclick="loginAdmin()">Voye lyen koneksyon</button>
+        <p id="pin-msg" style="color:#1B7A3D; font-size:12px; margin-top:8px;"></p>
       </div>
 
       <div id="admin-dashboard" style="display:none;">
@@ -722,8 +723,10 @@
     © 2026 FASHION-BOUTIK — Tout dwa rezève
   </footer>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script>
-    const ADMIN_PIN = "1234"; // Chanje PIN sa a pou sekirite w
+    const sb = window.supabase.createClient("https://ourrelrxdcpqrwphkmbv.supabase.co", "sb_publishable_sRedsyxvlVxefp_fk0waXg__cqtnR0F");
+    const ADMIN_EMAIL = "roodneyjeanpaul522@gmail.com";
     const CATEGORIES = ["Tout", "Mode", "Chaussures", "Beauté & parfums", "Accessoires", "Sport"];
 
     const DEFAULT_PRODUCTS = [
@@ -761,7 +764,7 @@
       }
     ];
 
-    let products = JSON.parse(localStorage.getItem("fb_v2_products")) || DEFAULT_PRODUCTS;
+    let products = DEFAULT_PRODUCTS;
     let cart = JSON.parse(localStorage.getItem("fb_v2_cart")) || [];
     let waNumber = localStorage.getItem("fb_v2_wa") || "";
     let activeCategory = "Tout";
@@ -944,31 +947,69 @@
       document.getElementById("pin-msg").innerText = "";
     }
 
-    function loginAdmin() {
-      const pin = document.getElementById("pin-input").value.trim();
-      if (pin === ADMIN_PIN) {
-        document.getElementById("admin-login-box").style.display = "none";
-        document.getElementById("admin-dashboard").style.display = "block";
-        document.getElementById("logout-btn").style.display = "inline-block";
+    async function loginAdmin() {
+      const msg = document.getElementById("pin-msg");
+      msg.style.color = "#1B7A3D";
+      msg.innerText = "Y ap voye lyen an...";
+      const { error } = await sb.auth.signInWithOtp({ email: ADMIN_EMAIL, options: { emailRedirectTo: window.location.href } });
+      msg.innerText = error ? "Erè: " + error.message : "Lyen koneksyon an voye. Tcheke bwat resepsyon imel ou.";
+      if (error) msg.style.color = "#C62828";
+    }
+
+    async function showAdminSession(session) {
+      const isAdmin = session?.user?.email?.toLowerCase() === ADMIN_EMAIL;
+      document.getElementById("admin-login-box").style.display = isAdmin ? "none" : "block";
+      document.getElementById("admin-dashboard").style.display = isAdmin ? "block" : "none";
+      document.getElementById("logout-btn").style.display = isAdmin ? "inline-block" : "none";
+      if (isAdmin) {
+        await loadProductsFromCloud();
         document.getElementById("wa-input").value = waNumber;
-        document.getElementById("pin-input").value = "";
         renderAdminProducts();
-      } else {
-        document.getElementById("pin-msg").innerText = "Kòd PIN lan pa kòrèk.";
       }
     }
 
-    function logoutAdmin() {
+    sb.auth.onAuthStateChange((_event, session) => { setTimeout(() => showAdminSession(session), 0); });
+
+    async function loadProductsFromCloud() {
+      const { data, error } = await sb.from("products").select("*").order("created_at", { ascending: false });
+      if (error) { console.error(error); return; }
+      if (data && data.length) {
+        products = data.map(p => ({id:p.id,name:p.name,price:Number(p.price),category:p.category,badge:p.badge||"",image:p.image||""}));
+      } else {
+        const old = JSON.parse(localStorage.getItem("fb_v2_products") || "null");
+        if (old && old.length) {
+          for (const p of old) {
+            let image = p.image || "";
+            if (image.startsWith("data:")) image = await uploadImageData(image);
+            const {error:insertError} = await sb.from("products").insert({name:p.name,price:p.price,category:p.category,badge:p.badge||"",image});
+            if (insertError) console.error(insertError);
+          }
+          const {data: imported} = await sb.from("products").select("*").order("created_at", {ascending:false});
+          if (imported) products = imported.map(p => ({id:p.id,name:p.name,price:Number(p.price),category:p.category,badge:p.badge||"",image:p.image||""}));
+        }
+      }
+      renderProducts();
+    }
+
+    async function uploadImageData(dataUrl) {
+      const blob = await (await fetch(dataUrl)).blob();
+      const path = Date.now() + "-" + Math.random().toString(36).slice(2) + ".jpg";
+      const {error} = await sb.storage.from("fashion-products").upload(path,blob,{upsert:false,contentType:blob.type||"image/jpeg"});
+      if (error) throw error;
+      return sb.storage.from("fashion-products").getPublicUrl(path).data.publicUrl;
+    }
+
+    async function logoutAdmin() {
+      await sb.auth.signOut();
       document.getElementById("admin-dashboard").style.display = "none";
       document.getElementById("logout-btn").style.display = "none";
       document.getElementById("admin-login-box").style.display = "block";
-      document.getElementById("pin-input").value = "";
       document.getElementById("wa-msg").innerText = "";
       document.getElementById("p-msg").innerText = "";
       closeOverlay("admin-modal");
     }
 
-    function saveWa() {
+    async function saveWa() {
       const num = document.getElementById("wa-input").value.replace(/\D/g, "");
       if (num.length < 8) {
         alert("Mete yon nimewo WhatsApp ki kòrèk (egzanp: 50934567890).");
@@ -976,10 +1017,11 @@
       }
       waNumber = num;
       saveData();
-      document.getElementById("wa-msg").innerText = "Nimewo sove: +" + waNumber;
+      const {error} = await sb.from("store_settings").upsert({id:1,whatsapp_number:waNumber});
+      document.getElementById("wa-msg").innerText = error ? "Erè: " + error.message : "Nimewo sove: +" + waNumber;
     }
 
-    function addNewProduct() {
+    async function addNewProduct() {
       const name = document.getElementById("p-name").value.trim();
       const price = Number(document.getElementById("p-price").value);
       const category = document.getElementById("p-cat").value;
@@ -993,22 +1035,22 @@
       }
 
       const saveProd = (img) => {
-        products.unshift({
-          id: Date.now(),
-          name,
-          price,
-          category,
-          badge,
-          image: img || "https://images.unsplash.com/photo-1523381210434-271e8be1f52b?w=600"
-        });
-        saveData();
-        renderProducts();
-        renderAdminProducts();
-        document.getElementById("p-name").value = "";
-        document.getElementById("p-price").value = "";
-        document.getElementById("p-file").value = "";
-        document.getElementById("p-url").value = "";
-        document.getElementById("p-msg").innerText = "Pwodui ajoute avèk siksè!";
+        (async () => {
+          try {
+            let image = img || "https://images.unsplash.com/photo-1523381210434-271e8be1f52b?w=600";
+            if (image.startsWith("data:")) image = await uploadImageData(image);
+            const {data,error} = await sb.from("products").insert({name,price,category,badge,image}).select().single();
+            if (error) throw error;
+            products.unshift({id:data.id,name:data.name,price:Number(data.price),category:data.category,badge:data.badge||"",image:data.image||""});
+            renderProducts();
+            renderAdminProducts();
+            document.getElementById("p-name").value = "";
+            document.getElementById("p-price").value = "";
+            document.getElementById("p-file").value = "";
+            document.getElementById("p-url").value = "";
+            document.getElementById("p-msg").innerText = "Pwodui sove pou tout kliyan!";
+          } catch (err) { document.getElementById("p-msg").innerText = "Erè: " + err.message; }
+        })();
       };
 
       if (fileInput.files && fileInput.files[0]) {
@@ -1037,9 +1079,10 @@
       });
     }
 
-    function deleteProduct(id) {
+    async function deleteProduct(id) {
+      const {error} = await sb.from("products").delete().eq("id",id);
+      if (error) { alert("Pa t kapab efase pwodui a: " + error.message); return; }
       products = products.filter((p) => p.id !== id);
-      saveData();
       renderProducts();
       renderAdminProducts();
     }
@@ -1055,6 +1098,13 @@
     renderCategories();
     renderProducts();
     updateCartCount();
+    (async () => {
+      const {data:settings} = await sb.from("store_settings").select("whatsapp_number").eq("id",1).maybeSingle();
+      if (settings && settings.whatsapp_number) waNumber = settings.whatsapp_number;
+      await loadProductsFromCloud();
+      const {data:{session}} = await sb.auth.getSession();
+      await showAdminSession(session);
+    })();
   </script>
 </body>
 </html>
