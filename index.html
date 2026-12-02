@@ -977,8 +977,11 @@
         products = data.map(p => ({id:p.id,name:p.name,price:Number(p.price),category:p.category,badge:p.badge||"",image:p.image||""}));
       } else {
         const old = JSON.parse(localStorage.getItem("fb_v2_products") || "null");
-        if (old && old.length) {
-          for (const p of old) {
+        const {data:authData} = await sb.auth.getSession();
+        const canImport = authData.session?.user?.email?.toLowerCase() === ADMIN_EMAIL;
+        if (canImport) {
+          const source = old && old.length ? old : DEFAULT_PRODUCTS;
+          for (const p of source) {
             let image = p.image || "";
             if (image.startsWith("data:")) image = await uploadImageData(image);
             const {error:insertError} = await sb.from("products").insert({name:p.name,price:p.price,category:p.category,badge:p.badge||"",image});
