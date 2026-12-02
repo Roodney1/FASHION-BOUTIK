@@ -661,14 +661,24 @@
       </div>
 
       <div id="admin-login-box">
-        <p style="font-size:13px;line-height:1.5;color:#6C605D;">Antre imel administratè a. N ap voye yon lyen koneksyon pou verifye idantite w.</p>
+        <p style="font-size:13px;line-height:1.5;color:#6C605D;">Antre modpas administratè a pou ouvri espas la. Se sèlman kont administratè otorize a ki ka antre.</p>
         <label for="admin-email">Imèl administratè</label>
         <input type="email" id="admin-email" value="roodneyjeanpaul522@gmail.com" readonly />
-        <button class="primary-btn" onclick="loginAdmin()">Voye lyen koneksyon</button>
+        <label for="admin-password">Modpas administratè</label>
+        <input type="password" id="admin-password" placeholder="Antre modpas ou" autocomplete="current-password" />
+        <button class="primary-btn" onclick="loginAdmin()">Antre nan administrasyon</button>
+        <button class="secondary-btn" style="width:100%;margin-top:8px;" onclick="sendAdminSetupLink()">Premye fwa / Bliye modpas</button>
         <p id="pin-msg" style="color:#1B7A3D; font-size:12px; margin-top:8px;"></p>
       </div>
 
       <div id="admin-dashboard" style="display:none;">
+        <div class="admin-section">
+          <h4>Sekirite Kont Administratè</h4>
+          <label for="new-admin-password">Kreye oswa chanje modpas (10 karaktè minimòm)</label>
+          <input type="password" id="new-admin-password" placeholder="Nouvo modpas" autocomplete="new-password" />
+          <button class="primary-btn" onclick="setAdminPassword()">Sove Modpas</button>
+          <div class="msg-ok" id="password-msg"></div>
+        </div>
         <div class="admin-section">
           <h4>Nimewo WhatsApp Kòmand lan</h4>
           <label for="wa-input">Nimewo (avèk kòd peyi, san +, egz: 50934567890)</label>
@@ -949,11 +959,41 @@
 
     async function loginAdmin() {
       const msg = document.getElementById("pin-msg");
+      const password = document.getElementById("admin-password").value;
+      if (!password) {
+        msg.style.color = "#C62828";
+        msg.innerText = "Antre modpas administratè a.";
+        return;
+      }
       msg.style.color = "#1B7A3D";
-      msg.innerText = "Y ap voye lyen an...";
-      const { error } = await sb.auth.signInWithOtp({ email: ADMIN_EMAIL, options: { emailRedirectTo: window.location.href } });
-      msg.innerText = error ? "Erè: " + error.message : "Lyen koneksyon an voye. Tcheke bwat resepsyon imel ou.";
+      msg.innerText = "Verifikasyon an ap fèt...";
+      const { error } = await sb.auth.signInWithPassword({ email: ADMIN_EMAIL, password });
+      msg.innerText = error ? "Koneksyon refize. Verifye modpas la." : "Koneksyon reyisi.";
       if (error) msg.style.color = "#C62828";
+    }
+
+    async function sendAdminSetupLink() {
+      const msg = document.getElementById("pin-msg");
+      msg.style.color = "#1B7A3D";
+      msg.innerText = "Y ap voye lyen sekirite a...";
+      const { error } = await sb.auth.signInWithOtp({ email: ADMIN_EMAIL, options: { emailRedirectTo: window.location.href } });
+      msg.innerText = error ? "Erè: " + error.message : "Lyen an voye. Louvri li nan imel administratè a, antre nan espas la, epi kreye modpas ou.";
+      if (error) msg.style.color = "#C62828";
+    }
+
+    async function setAdminPassword() {
+      const input = document.getElementById("new-admin-password");
+      const msg = document.getElementById("password-msg");
+      const password = input.value;
+      if (password.length < 10) {
+        msg.style.color = "#C62828";
+        msg.innerText = "Modpas la dwe gen omwen 10 karaktè.";
+        return;
+      }
+      const { error } = await sb.auth.updateUser({ password });
+      msg.style.color = error ? "#C62828" : "#1B7A3D";
+      msg.innerText = error ? "Pa kapab sove modpas la: " + error.message : "Modpas la sove. Dekonekte epi antre ak nouvo modpas la.";
+      if (!error) input.value = "";
     }
 
     async function showAdminSession(session) {
@@ -975,21 +1015,6 @@
       if (error) { console.error(error); return; }
       if (data && data.length) {
         products = data.map(p => ({id:p.id,name:p.name,price:Number(p.price),category:p.category,badge:p.badge||"",image:p.image||""}));
-      } else {
-        const old = JSON.parse(localStorage.getItem("fb_v2_products") || "null");
-        const {data:authData} = await sb.auth.getSession();
-        const canImport = authData.session?.user?.email?.toLowerCase() === ADMIN_EMAIL;
-        if (canImport) {
-          const source = old && old.length ? old : DEFAULT_PRODUCTS;
-          for (const p of source) {
-            let image = p.image || "";
-            if (image.startsWith("data:")) image = await uploadImageData(image);
-            const {error:insertError} = await sb.from("products").insert({name:p.name,price:p.price,category:p.category,badge:p.badge||"",image});
-            if (insertError) console.error(insertError);
-          }
-          const {data: imported} = await sb.from("products").select("*").order("created_at", {ascending:false});
-          if (imported) products = imported.map(p => ({id:p.id,name:p.name,price:Number(p.price),category:p.category,badge:p.badge||"",image:p.image||""}));
-        }
       }
       renderProducts();
     }
